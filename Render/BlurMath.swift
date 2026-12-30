@@ -20,6 +20,17 @@ enum BlurMath {
         return -px * sin(angle) + py * cos(angle)
     }
 
+    /// Depth mode: blur grows with distance (metres) from the focus depth, saturating at `range`.
+    static func depthRadius(depth: Float, focusDepth: Float, range: Float, maxBlur: Float) -> Float {
+        guard depth.isFinite, depth > 0.05 else { return 0 }
+        return min(1, max(0, abs(depth - focusDepth) / max(range, 0.01))) * maxBlur
+    }
+
+    /// Hybrid: the larger of band and depth blur, scaled 0.5...1 by the mix slider (0...1).
+    static func hybridRadius(band: Float, depth: Float, mix: Float) -> Float {
+        max(band, depth) * (0.5 + 0.5 * min(1, max(0, mix)))
+    }
+
     /// The slider's blur value is defined at 1280px; scale to the real frame size.
     static func scaledMaxBlur(slider: Float, width: Int, height: Int) -> Float {
         slider * Float(max(width, height)) / 1280

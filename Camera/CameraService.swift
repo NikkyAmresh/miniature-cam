@@ -6,6 +6,7 @@ struct Lens: Identifiable, Hashable {
     let label: String
     let type: AVCaptureDevice.DeviceType
     let position: AVCaptureDevice.Position
+    var depth: DepthKind = .none
 }
 
 enum VideoMode: String, CaseIterable, Identifiable {
@@ -16,20 +17,25 @@ enum VideoMode: String, CaseIterable, Identifiable {
 }
 
 /// Owns the AVCaptureSession and hands raw BGRA frames (and mic audio) to its callbacks on `queue`.
-final class CameraService: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
+final class CameraService: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate, AVCaptureDataOutputSynchronizerDelegate {
     @Published private(set) var lenses: [Lens] = []
     @Published private(set) var lens: Lens?
     @Published private(set) var mode: VideoMode = .uhd30
     @Published private(set) var focusLocked = false
     @Published private(set) var denied = false
 
-    var onFrame: ((CVPixelBuffer, CMTime) -> Void)?
+    var onFrame: ((CVPixelBuffer, CMTime, CVPixelBuffer?) -> Void)?
+    /// Current depth source; replaced on `queue` when the lens changes.
+    private(set) var depth: DepthProvider = NoDepth()
+    @Published private(set) var depthKind: DepthKind = .none
     var onAudio: ((CMSampleBuffer) -> Void)?
 
     let queue = DispatchQueue(label: "camera.frames", qos: .userInitiated)
     private let session = AVCaptureSession()
     private let videoOut = AVCaptureVideoDataOutput()
     private let audioOut = AVCaptureAudioDataOutput()
+    private let depthOut = AVCaptureDepthDataOutput()
+    private var sync: AVCaptureDataOutputSynchronizer?
     private var device: AVCaptureDevice?
     private var outputsAdded = false
 
@@ -53,7 +59,11 @@ final class CameraService: NSObject, ObservableObject, AVCaptureVideoDataOutputS
         }
         var out: [Lens] = []
         if has(.builtInUltraWideCamera, .back) { out.append(Lens(id: "ultra", label: "0.5x", type: .builtInUltraWideCamera, position: .back)) }
-        if has(.builtInWideAngleCamera, .back) { out.append(Lens(id: "wide", label: "1x", type: .builtInWideAngleCamera, position: .back)) }
+        if has(.builtInWideAngleCamera, .back) {
+            // the 1x lens runs on the depth-capable virtual device when the phone has one
+            let best = DepthSelector.best()
+            out.append(Lens(id: "wide", label: "1x", type: best?.type ?? .builtInWideAngleCamera, position: .back, depth: best?.kind ?? .none))
+        }
         if let tele = AVCaptureDevice.default(.builtInTelephotoCamera, for: .video, position: .back) {
             var label = "Tele"
             if let wide = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) {
@@ -93,9 +103,21 @@ final class CameraService: NSObject, ObservableObject, AVCaptureVideoDataOutputS
                 if session.canAddOutput(audioOut) { session.addOutput(audioOut) }
                 outputsAdded = true
             }
+            let wantDepth = l.depth != .none
+            if wantDepth {
+                depthOut.isFilteringEnabled = true
+                depthOut.alwaysDiscardsLateDepthData = true
+                if !session.outputs.contains(depthOut), session.canAddOutput(depthOut) { session.addOutput(depthOut) }
+            } else if session.outputs.contains(depthOut) {
+                session.removeOutput(depthOut)
+            }
             session.commitConfiguration()
 
-            applyFormat(dev, mode)
+            applyFormat(dev, mode, depth: wantDepth)
+            sync = nil
+            videoOut.setSampleBufferDelegate(self, queue: queue)
+            let hasDepth = wantDepth && session.outputs.contains(depthOut)
+            depth = hasDepth ? DepthSelector.provider(for: l.depth) : NoDepth()
 
             if let c = videoOut.connection(with: .video) {
                 if c.isVideoRotationAngleSupported(90) { c.videoRotationAngle = 90 }
@@ -104,22 +126,47 @@ final class CameraService: NSObject, ObservableObject, AVCaptureVideoDataOutputS
                     c.preferredVideoStabilizationMode = dev.activeFormat.isVideoStabilizationModeSupported(.cinematicExtended) ? .cinematicExtended : .cinematic
                 }
             }
+            if hasDepth, let dc = depthOut.connection(with: .depthData) {
+                if dc.isVideoRotationAngleSupported(90) { dc.videoRotationAngle = 90 }
+                if dc.isVideoMirroringSupported { dc.isVideoMirrored = l.position == .front }
+                let s = AVCaptureDataOutputSynchronizer(dataOutputs: [videoOut, depthOut])
+                s.setDelegate(self, queue: queue)
+                sync = s
+            }
             device = dev
+            let kind = depth.kind
+            DispatchQueue.main.async { self.depthKind = kind }
             if !session.isRunning { session.startRunning() }
             DispatchQueue.main.async { self.focusLocked = false }
         }
     }
 
-    private func applyFormat(_ dev: AVCaptureDevice, _ mode: VideoMode) {
-        let wanted = dev.formats.filter {
-            let d = CMVideoFormatDescriptionGetDimensions($0.formatDescription)
-            return d.width == mode.size.w && d.height == mode.size.h
-                && $0.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= mode.fps }
+    private func applyFormat(_ dev: AVCaptureDevice, _ mode: VideoMode, depth: Bool) {
+        func dims(_ f: AVCaptureDevice.Format) -> CMVideoDimensions { CMVideoFormatDescriptionGetDimensions(f.formatDescription) }
+        func fpsOK(_ f: AVCaptureDevice.Format, _ fps: Double) -> Bool { f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= fps } }
+        func bestDepthFormat(_ f: AVCaptureDevice.Format) -> AVCaptureDevice.Format? {
+            let v = dims(f)
+            let aspect = Double(v.width) / Double(v.height)
+            return f.supportedDepthDataFormats
+                .filter { let d = CMVideoFormatDescriptionGetDimensions($0.formatDescription); return abs(Double(d.width) / Double(d.height) - aspect) < 0.02 }
+                .max { CMVideoFormatDescriptionGetDimensions($0.formatDescription).width < CMVideoFormatDescriptionGetDimensions($1.formatDescription).width }
         }
-        let pick = wanted.first { $0.isVideoStabilizationModeSupported(.cinematicExtended) } ?? wanted.first
+        let wanted = dev.formats.filter { dims($0).width == mode.size.w && dims($0).height == mode.size.h && fpsOK($0, mode.fps) }
+        var pick: AVCaptureDevice.Format?
+        var depthFormat: AVCaptureDevice.Format?
+        if depth {
+            // depth needs a format that also offers a depth map with the same aspect; fall back to the biggest one that does
+            let ok = dev.formats.filter { bestDepthFormat($0) != nil && fpsOK($0, min(mode.fps, 30)) }
+            pick = wanted.first { bestDepthFormat($0) != nil } ?? ok.filter { dims($0).width <= mode.size.w }.max { dims($0).width < dims($1).width } ?? wanted.first
+            depthFormat = pick.flatMap(bestDepthFormat)
+        } else {
+            pick = wanted.first { $0.isVideoStabilizationModeSupported(.cinematicExtended) } ?? wanted.first
+        }
         guard let pick, (try? dev.lockForConfiguration()) != nil else { return }
         dev.activeFormat = pick
-        let dur = CMTime(value: 1, timescale: CMTimeScale(mode.fps))
+        if let depthFormat { dev.activeDepthDataFormat = depthFormat }
+        let fps = fpsOK(pick, mode.fps) ? mode.fps : 30
+        let dur = CMTime(value: 1, timescale: CMTimeScale(fps))
         dev.activeVideoMinFrameDuration = dur
         dev.activeVideoMaxFrameDuration = dur
         dev.unlockForConfiguration()
@@ -163,6 +210,16 @@ final class CameraService: NSObject, ObservableObject, AVCaptureVideoDataOutputS
     func captureOutput(_ output: AVCaptureOutput, didOutput sb: CMSampleBuffer, from connection: AVCaptureConnection) {
         if output === audioOut { onAudio?(sb); return }
         guard let pb = CMSampleBufferGetImageBuffer(sb) else { return }
-        onFrame?(pb, CMSampleBufferGetPresentationTimeStamp(sb))
+        onFrame?(pb, CMSampleBufferGetPresentationTimeStamp(sb), nil)
+    }
+
+    func dataOutputSynchronizer(_ synchronizer: AVCaptureDataOutputSynchronizer, didOutput collection: AVCaptureSynchronizedDataCollection) {
+        guard let v = collection.synchronizedData(for: videoOut) as? AVCaptureSynchronizedSampleBufferData, !v.sampleBufferWasDropped,
+              let pb = CMSampleBufferGetImageBuffer(v.sampleBuffer) else { return }
+        var map: CVPixelBuffer?
+        if let d = collection.synchronizedData(for: depthOut) as? AVCaptureSynchronizedDepthData, !d.depthDataWasDropped {
+            map = d.depthData.converting(toDepthDataType: kCVPixelFormatType_DepthFloat32).depthDataMap
+        }
+        onFrame?(pb, CMSampleBufferGetPresentationTimeStamp(v.sampleBuffer), map)
     }
 }

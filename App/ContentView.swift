@@ -28,18 +28,21 @@ struct ContentView: View {
 
     private var preview: some View {
         GeometryReader { geo in
+            let fit = fitRect(in: geo.size)
             ZStack {
                 PreviewView(renderer: cap.renderer)
-                guide(in: geo.size)
+                guide(in: fit)
                 badges
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 8).onChanged { v in
-                cap.params.focusY = Float(min(0.95, max(0.05, v.location.y / geo.size.height)))
+                cap.params.focusY = Float(min(0.95, max(0.05, (v.location.y - fit.minY) / fit.height)))
                 flashGuide()
             })
             .simultaneousGesture(SpatialTapGesture().onEnded { v in
-                cap.camera.focus(at: CGPoint(x: v.location.x / geo.size.width, y: v.location.y / geo.size.height))
+                let p = CGPoint(x: min(1, max(0, (v.location.x - fit.minX) / fit.width)), y: min(1, max(0, (v.location.y - fit.minY) / fit.height)))
+                cap.camera.focus(at: p)
+                cap.focusDepth(at: p)
             })
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in
                 cap.camera.toggleLock()
@@ -53,10 +56,17 @@ struct ContentView: View {
         }
     }
 
+    /// Where the aspect-fit camera frame sits inside the preview area.
+    private func fitRect(in size: CGSize) -> CGRect {
+        let a = cap.frameAspect
+        let w = min(size.width, size.height * a), h = w / a
+        return CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h)
+    }
+
     private var badges: some View {
         VStack {
             HStack {
-                Text("Band").font(.caption2.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 3)
+                Text(cap.camera.depthKind.badge).font(.caption2.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 3)
                     .background(.black.opacity(0.55), in: .capsule)
                 if cap.camera.focusLocked {
                     Text("AE/AF LOCK").font(.caption2.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 3)
@@ -68,13 +78,13 @@ struct ContentView: View {
         }.padding(10)
     }
 
-    private func guide(in size: CGSize) -> some View {
+    private func guide(in fit: CGRect) -> some View {
         Rectangle()
             .fill(.white.opacity(0.06))
             .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.7)).frame(height: 1) }
             .overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.7)).frame(height: 1) }
-            .frame(height: size.height * CGFloat(cap.params.band) * 2)
-            .position(x: size.width / 2, y: CGFloat(cap.params.focusY) * size.height)
+            .frame(width: fit.width, height: fit.height * CGFloat(cap.params.band) * 2)
+            .position(x: fit.midX, y: fit.minY + CGFloat(cap.params.focusY) * fit.height)
             .opacity(showGuide ? 1 : 0)
             .animation(.easeOut(duration: 0.3), value: showGuide)
             .allowsHitTesting(false)
@@ -94,6 +104,21 @@ struct ContentView: View {
             slider("Blur", $cap.params.blur, 0...40)
             slider("Focus band", Binding(get: { cap.params.band * 100 }, set: { cap.params.band = $0 / 100 }), 1...20) { flashGuide() }
             slider("Colour", $cap.params.saturation, 1...2.2)
+            if cap.camera.depthKind != .none {
+                HStack(spacing: 6) {
+                    ForEach(BlurMode.allCases) { m in
+                        Button(m.label) { cap.params.mode = m }
+                            .font(.footnote.weight(cap.params.mode == m ? .semibold : .regular))
+                            .padding(.horizontal, 12).padding(.vertical, 5)
+                            .background(cap.params.mode == m ? amber : Color(white: 0.14), in: .capsule)
+                            .foregroundStyle(cap.params.mode == m ? .black : .gray)
+                    }
+                }
+                if cap.params.mode != .band {
+                    slider("Depth range", $cap.params.depthRange, 0.2...5)
+                    if cap.params.mode == .hybrid { slider("Depth mix", $cap.params.hybridMix, 0...1) }
+                }
+            }
             HStack(spacing: 6) {
                 ForEach(speeds, id: \.self) { s in
                     Button("\(s)x") { if !cap.recording { cap.speed = s } }

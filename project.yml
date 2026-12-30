@@ -11,7 +11,7 @@ targets:
   MiniatureCam:
     type: application
     platform: iOS
-    sources: [App, Camera, Render, Capture]
+    sources: [App, Camera, Render, Capture, Depth]
     info:
       path: App/Info.plist
       properties:
