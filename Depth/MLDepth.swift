@@ -7,8 +7,8 @@ import Vision
 /// and reuses the last map in between. Output is mapped to pseudo-metres (see DepthMath).
 final class MLDepth: DepthProvider {
     static let modelName = "DepthAnythingV2SmallF16"
-    static var modelURL: URL? { Bundle.main.url(forResource: modelName, withExtension: "mlmodelc") }
-    static var isAvailable: Bool { modelURL != nil }
+    static var modelURL: URL? { ModelStore.isInstalled ? ModelStore.installedURL : nil }
+    static var isAvailable: Bool { ModelStore.isInstalled }
     /// Run inference on every Nth live frame.
     static let liveStride = 3
 

@@ -6,6 +6,8 @@ struct ContentView: View {
     @State private var guideTask: Task<Void, Never>?
     @State private var pinchBase: Float?
     @State private var showEditor = false
+    @State private var showModel = false
+    @ObservedObject private var models = ModelStore.shared
     private let speeds = [1, 2, 4, 8, 16]
     private let amber = Color(red: 1, green: 0.71, blue: 0.23)
 
@@ -24,6 +26,8 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showEditor, onDismiss: { cap.camera.resume() }) { EditorView(cap: cap) }
+        .sheet(isPresented: $showModel) { ModelSheet() }
+        .onChange(of: models.state) { st in if st == .ready || st == .notDownloaded { cap.camera.resume() } }
         .onChange(of: showEditor) { open in if open { cap.camera.stop() } }
         .onAppear { cap.camera.start() }
         .onDisappear { cap.camera.stop() }
@@ -69,8 +73,11 @@ struct ContentView: View {
     private var badges: some View {
         VStack {
             HStack {
-                Text(cap.camera.depthKind.badge).font(.caption2.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(.black.opacity(0.55), in: .capsule)
+                if cap.camera.aiPending {
+                    Button("AI ↓") { showModel = true }.font(.caption2.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(amber, in: .capsule).foregroundStyle(.black)
+                } else { Text(cap.camera.depthKind.badge).font(.caption2.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(.black.opacity(0.55), in: .capsule) }
                 if cap.camera.focusLocked {
                     Text("AE/AF LOCK").font(.caption2.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 3)
                         .background(amber, in: .capsule).foregroundStyle(.black)

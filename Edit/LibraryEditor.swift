@@ -98,6 +98,8 @@ struct EditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var item: PhotosPickerItem?
     @State private var movie: PickedMovie?
+    @ObservedObject private var models = ModelStore.shared
+    @State private var showModel = false
     @State private var speed = 1
     @State private var params = TiltParams()
     private let amber = Color(red: 1, green: 0.71, blue: 0.23)
@@ -110,6 +112,10 @@ struct EditorView: View {
                     if movie != nil { Text("Video loaded").foregroundStyle(.secondary) }
                 }
                 Section("Look") {
+                    if !MLDepth.isAvailable {
+                        Button { showModel = true } label: { Label("Download AI depth (~40 MB) for distance blur", systemImage: "arrow.down.circle") }
+                        Text("Without it the video uses the band blur.").font(.footnote).foregroundStyle(.secondary)
+                    }
                     Picker("Blur", selection: $params.mode) {
                         Text("Band").tag(BlurMode.band)
                         if MLDepth.isAvailable { Text("AI depth").tag(BlurMode.depth); Text("Hybrid").tag(BlurMode.hybrid) }
@@ -133,6 +139,7 @@ struct EditorView: View {
                     if let s = editor.status { Text(s).foregroundStyle(.secondary) }
                 }
             }
+            .sheet(isPresented: $showModel) { ModelSheet() }
             .navigationTitle("Edit library video")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.disabled(editor.working) } }
             .onChange(of: item) { new in

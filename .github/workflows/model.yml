@@ -1,8 +1,5 @@
 name: Publish AI depth model
 on:
-  push:
-    branches: [phase4-model-download]
-    paths: [.github/workflows/model.yml]
   workflow_dispatch:
     inputs:
       tag:
