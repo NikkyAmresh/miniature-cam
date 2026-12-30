@@ -1,0 +1,44 @@
+name: iOS
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select newest Xcode
+        run: |
+          latest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$latest/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Tools
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+      - name: Fetch model
+        run: scripts/fetch-model.sh
+      - name: Generate project
+        run: xcodegen
+      - name: Unit tests (simulator)
+        run: |
+          dev=$(xcrun simctl list devices available iPhone | grep -Eo '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}' | head -1)
+          xcodebuild test -project MiniatureCam.xcodeproj -scheme MiniatureCam \
+            -destination "platform=iOS Simulator,id=$dev" CODE_SIGNING_ALLOWED=NO
+      - name: Unsigned archive
+        run: |
+          xcodebuild archive -project MiniatureCam.xcodeproj -scheme MiniatureCam \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath build/MiniatureCam.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+      - name: Package IPA
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/MiniatureCam.xcarchive/Products/Applications/MiniatureCam.app build/ipa/Payload/
+          (cd build/ipa && zip -qry ../MiniatureCam-unsigned.ipa Payload)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MiniatureCam-unsigned.ipa
+          path: build/MiniatureCam-unsigned.ipa
