@@ -4,3 +4,4 @@ DerivedData/
 *.mlpackage
 *.mlmodelc
 .DS_Store
+Models/

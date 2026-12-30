@@ -111,9 +111,9 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     /// Render one frame into `output` (must be BGRA, IOSurface/Metal compatible) and wait for the GPU.
-    func render(_ input: CVPixelBuffer, depth: MTLTexture?, into output: CVPixelBuffer) {
+    func render(_ input: CVPixelBuffer, depth: MTLTexture?, params override: TiltParams? = nil, into output: CVPixelBuffer) {
         guard let src = texture(input), let dst = texture(output), let cb = queue.makeCommandBuffer() else { return }
-        encode(source: src, depth: depth, target: dst, params: params, letterbox: false, cb: cb)
+        encode(source: src, depth: depth, target: dst, params: override ?? params, letterbox: false, cb: cb)
         cb.commit()
         cb.waitUntilCompleted()
     }

@@ -51,3 +51,21 @@ enum SpeedMath {
         Double((inputFrames + max(1, speed) - 1) / max(1, speed)) / Double(outputFPS)
     }
 }
+
+/// AI depth is relative (bigger = nearer, arbitrary scale). These map it to a stable pseudo-metre range
+/// so the same focus-depth and range sliders work for every depth source.
+enum DepthMath {
+    static let nearest: Float = 0.5, farthest: Float = 5
+
+    /// Blend the running min/max toward this frame's, so the scale doesn't flicker.
+    static func smoothRange(previous: (lo: Float, hi: Float)?, lo: Float, hi: Float, alpha: Float = 0.3) -> (lo: Float, hi: Float) {
+        guard let p = previous else { return (lo, hi) }
+        return (p.lo + (lo - p.lo) * alpha, p.hi + (hi - p.hi) * alpha)
+    }
+
+    static func pseudoDepth(raw: Float, lo: Float, hi: Float) -> Float {
+        guard hi > lo else { return (nearest + farthest) / 2 }
+        let n = min(1, max(0, (raw - lo) / (hi - lo)))      // 1 = nearest
+        return nearest + (1 - n) * (farthest - nearest)
+    }
+}

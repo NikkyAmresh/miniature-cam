@@ -5,6 +5,7 @@ struct ContentView: View {
     @State private var showGuide = false
     @State private var guideTask: Task<Void, Never>?
     @State private var pinchBase: Float?
+    @State private var showEditor = false
     private let speeds = [1, 2, 4, 8, 16]
     private let amber = Color(red: 1, green: 0.71, blue: 0.23)
 
@@ -22,6 +23,8 @@ struct ContentView: View {
                 Text("Camera access is off. Enable it in Settings > Miniature.").multilineTextAlignment(.center).padding().background(.black)
             }
         }
+        .sheet(isPresented: $showEditor, onDismiss: { cap.camera.resume() }) { EditorView(cap: cap) }
+        .onChange(of: showEditor) { open in if open { cap.camera.stop() } }
         .onAppear { cap.camera.start() }
         .onDisappear { cap.camera.stop() }
     }
@@ -73,6 +76,10 @@ struct ContentView: View {
                         .background(amber, in: .capsule).foregroundStyle(.black)
                 }
                 Spacer()
+                if !cap.recording {
+                    Button("Edit") { showEditor = true }.font(.caption.weight(.semibold)).padding(.horizontal, 10).padding(.vertical, 3)
+                        .background(.black.opacity(0.55), in: .capsule)
+                }
             }
             Spacer()
         }.padding(10)
