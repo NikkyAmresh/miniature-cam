@@ -1,5 +1,8 @@
 name: Publish AI depth model
 on:
+  push:
+    branches: [phase4-model-download]
+    paths: [.github/workflows/model.yml]
   workflow_dispatch:
     inputs:
       tag:
@@ -35,7 +38,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ inputs.tag }}" DepthAnythingV2SmallF16.mlmodelc.aar DepthAnythingV2SmallF16.mlmodelc.aar.sha256 \
+          gh release create "${{ inputs.tag || 'model-v1' }}" DepthAnythingV2SmallF16.mlmodelc.aar DepthAnythingV2SmallF16.mlmodelc.aar.sha256 \
             --title "AI depth model (Depth Anything V2 Small, compiled)" \
             --notes "Apple's Core ML Depth Anything V2 Small (Apache-2.0), compiled with coremlcompiler and archived with Apple Archive. Downloaded by the app on demand." \
             --target "${{ github.sha }}"
