@@ -122,7 +122,13 @@ final class CameraService: NSObject, ObservableObject, AVCaptureVideoDataOutputS
             sync = nil
             videoOut.setSampleBufferDelegate(self, queue: queue)
             let hasDepth = wantDepth && session.outputs.contains(depthOut)
-            depth = hasDepth ? DepthSelector.provider(for: l.depth) : (l.depth == .ai ? (ml ?? NoDepth()) : NoDepth())
+            if hasDepth {
+                depth = DepthSelector.provider(for: l.depth)
+            } else if l.depth == .ai, let model = ml {
+                depth = model
+            } else {
+                depth = NoDepth()
+            }
 
             if let c = videoOut.connection(with: .video) {
                 if c.isVideoRotationAngleSupported(90) { c.videoRotationAngle = 90 }
