@@ -20,6 +20,11 @@ enum VideoMode: String, CaseIterable, Identifiable {
 final class CameraService: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate, AVCaptureDataOutputSynchronizerDelegate {
     @Published private(set) var lenses: [Lens] = []
     @Published private(set) var lens: Lens?
+    /// Use AI depth even when the lens has LiDAR or dual-camera depth.
+    @Published var preferAI = UserDefaults.standard.bool(forKey: "preferAIDepth") {
+        didSet { UserDefaults.standard.set(preferAI, forKey: "preferAIDepth"); if oldValue != preferAI { configure() } }
+    }
+    var hasHardwareDepth: Bool { lens?.depth == .lidar || lens?.depth == .dual }
     @Published private(set) var mode: VideoMode = .uhd30
     @Published private(set) var focusLocked = false
     @Published private(set) var denied = false
@@ -87,7 +92,8 @@ final class CameraService: NSObject, ObservableObject, AVCaptureVideoDataOutputS
     func setMode(_ m: VideoMode) { mode = m; configure() }
 
     private func configure() {
-        guard let l = lens else { return }
+        guard var l = lens else { return }
+        if preferAI, l.depth == .lidar || l.depth == .dual { l.depth = .ai }   // user chose AI over the hardware sensor
         let mode = self.mode
         queue.async { [self] in
             guard let dev = AVCaptureDevice.default(l.type, for: .video, position: l.position),
