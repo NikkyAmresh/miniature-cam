@@ -1,0 +1,6 @@
+*.xcodeproj
+build/
+DerivedData/
+*.mlpackage
+*.mlmodelc
+.DS_Store
