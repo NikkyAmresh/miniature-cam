@@ -15,7 +15,7 @@ final class Recorder {
 
     var pool: CVPixelBufferPool? { adaptor.pixelBufferPool }
 
-    init(width: Int, height: Int, speed: Int, withAudio: Bool) throws {
+    init(width: Int, height: Int, speed: Int, withAudio: Bool, offline: Bool = false) throws {
         self.speed = speed
         url = FileManager.default.temporaryDirectory.appendingPathComponent("miniature-\(UUID().uuidString).mov")
         writer = try AVAssetWriter(outputURL: url, fileType: .mov)
@@ -23,7 +23,7 @@ final class Recorder {
             AVVideoCodecKey: AVVideoCodecType.hevc, AVVideoWidthKey: width, AVVideoHeightKey: height,
             AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: width * height * 4],
         ])
-        video.expectsMediaDataInRealTime = true
+        video.expectsMediaDataInRealTime = !offline
         adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
             kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,
@@ -39,6 +39,14 @@ final class Recorder {
             audio = a
         } else { audio = nil }
         writer.startWriting()
+    }
+
+    var isReady: Bool { video.isReadyForMoreMediaData }
+
+    /// Speed logic only (no readiness check), for offline processing that waits on `isReady` instead.
+    func nextKeeps() -> Bool {
+        defer { seen += 1 }
+        return SpeedMath.shouldKeep(frameIndex: seen, speed: speed)
     }
 
     /// True if this camera frame should be rendered and appended (call once per camera frame).

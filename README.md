@@ -7,7 +7,7 @@ Native iOS tilt-shift camera: a sharp band, blurred everywhere else, so streets 
 - Tap to focus, long-press to lock AE/AF
 - Photo (HEIC) and video; 1x keeps sound, 2x to 16x are sped-up time-lapse at 30 fps
 
-Roadmap: phase 1 band blur (this), phase 2 LiDAR / dual-camera depth blur, phase 3 Core ML depth and editing library videos.
+Roadmap: phase 1 band blur (this), phase 2 LiDAR / dual-camera depth blur, phase 3 (this) Core ML depth and editing library videos.
 
 ## Build
 

@@ -62,3 +62,23 @@ final class DepthMathTests: XCTestCase {
         XCTAssertEqual(BlurMath.hybridRadius(band: 30, depth: 20, mix: 1), 30)
     }
 }
+
+final class AIDepthMathTests: XCTestCase {
+    func testPseudoDepthMapsNearestAndFarthest() {
+        XCTAssertEqual(DepthMath.pseudoDepth(raw: 10, lo: 0, hi: 10), DepthMath.nearest, accuracy: 1e-5)
+        XCTAssertEqual(DepthMath.pseudoDepth(raw: 0, lo: 0, hi: 10), DepthMath.farthest, accuracy: 1e-5)
+        XCTAssertEqual(DepthMath.pseudoDepth(raw: 5, lo: 0, hi: 10), 2.75, accuracy: 1e-5)
+    }
+
+    func testPseudoDepthClampsAndHandlesFlatMap() {
+        XCTAssertEqual(DepthMath.pseudoDepth(raw: 99, lo: 0, hi: 10), DepthMath.nearest, accuracy: 1e-5)
+        XCTAssertEqual(DepthMath.pseudoDepth(raw: 1, lo: 3, hi: 3), 2.75, accuracy: 1e-5)
+    }
+
+    func testSmoothRange() {
+        let r = DepthMath.smoothRange(previous: (0, 10), lo: 10, hi: 20, alpha: 0.5)
+        XCTAssertEqual(r.lo, 5, accuracy: 1e-5)
+        XCTAssertEqual(r.hi, 15, accuracy: 1e-5)
+        XCTAssertEqual(DepthMath.smoothRange(previous: nil, lo: 1, hi: 2).hi, 2)
+    }
+}

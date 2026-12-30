@@ -16,6 +16,7 @@ final class CaptureController: ObservableObject {
     @Published private(set) var frameAspect: CGFloat = 9.0 / 16.0
     private var frameAspectCache: CGFloat = 0
     private var autoFocusDepth = true
+    private var lastKind = DepthKind.none
     private let lock = NSLock()
     private var recorder: Recorder?
     private var photoRequested = false
@@ -41,6 +42,7 @@ final class CaptureController: ObservableObject {
             frameAspectCache = aspect
             DispatchQueue.main.async { self.frameAspect = aspect }
         }
+        if provider.kind != lastKind { lastKind = provider.kind; autoFocusDepth = true }
         if autoFocusDepth, let d = provider.value(atNormalized: CGPoint(x: 0.5, y: 0.5)) {
             autoFocusDepth = false
             DispatchQueue.main.async { self.params.focusDepth = d }

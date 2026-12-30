@@ -35,6 +35,7 @@ final class CameraService: NSObject, ObservableObject, AVCaptureVideoDataOutputS
     private let videoOut = AVCaptureVideoDataOutput()
     private let audioOut = AVCaptureAudioDataOutput()
     private let depthOut = AVCaptureDepthDataOutput()
+    private lazy var ml: MLDepth? = MLDepth()
     private var sync: AVCaptureDataOutputSynchronizer?
     private var device: AVCaptureDevice?
     private var outputsAdded = false
@@ -75,10 +76,14 @@ final class CameraService: NSObject, ObservableObject, AVCaptureVideoDataOutputS
             out.append(Lens(id: "tele", label: label, type: .builtInTelephotoCamera, position: .back))
         }
         if has(.builtInWideAngleCamera, .front) { out.append(Lens(id: "front", label: "Selfie", type: .builtInWideAngleCamera, position: .front)) }
+        if MLDepth.isAvailable {   // no hardware depth on this lens: use the Core ML model
+            for i in out.indices where out[i].depth == .none { out[i].depth = .ai }
+        }
         return out
     }
 
     func select(_ l: Lens) { lens = l; configure() }
+    func resume() { configure() }
     func setMode(_ m: VideoMode) { mode = m; configure() }
 
     private func configure() {
@@ -103,7 +108,7 @@ final class CameraService: NSObject, ObservableObject, AVCaptureVideoDataOutputS
                 if session.canAddOutput(audioOut) { session.addOutput(audioOut) }
                 outputsAdded = true
             }
-            let wantDepth = l.depth != .none
+            let wantDepth = l.depth == .lidar || l.depth == .dual
             if wantDepth {
                 depthOut.isFilteringEnabled = true
                 depthOut.alwaysDiscardsLateDepthData = true
@@ -117,7 +122,7 @@ final class CameraService: NSObject, ObservableObject, AVCaptureVideoDataOutputS
             sync = nil
             videoOut.setSampleBufferDelegate(self, queue: queue)
             let hasDepth = wantDepth && session.outputs.contains(depthOut)
-            depth = hasDepth ? DepthSelector.provider(for: l.depth) : NoDepth()
+            depth = hasDepth ? DepthSelector.provider(for: l.depth) : (l.depth == .ai ? (ml ?? NoDepth()) : NoDepth())
 
             if let c = videoOut.connection(with: .video) {
                 if c.isVideoRotationAngleSupported(90) { c.videoRotationAngle = 90 }
