@@ -1,6 +1,6 @@
 #!/bin/sh
 # Downloads Apple's Depth Anything V2 Small (Float16) Core ML model, Apache-2.0, into Models/.
-# It is never committed (see .gitignore). Without it the app still builds; the AI depth source is just unavailable.
+# Used only by the model.yml workflow, which publishes the compiled model as a release asset the app downloads on demand.
 set -e
 cd "$(dirname "$0")/.."
 BASE=https://huggingface.co/apple/coreml-depth-anything-v2-small/resolve/main

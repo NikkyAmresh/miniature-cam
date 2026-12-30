@@ -35,7 +35,8 @@ final class CameraService: NSObject, ObservableObject, AVCaptureVideoDataOutputS
     private let videoOut = AVCaptureVideoDataOutput()
     private let audioOut = AVCaptureAudioDataOutput()
     private let depthOut = AVCaptureDepthDataOutput()
-    private lazy var ml: MLDepth? = MLDepth()
+    private var ml: MLDepth?
+    @Published private(set) var aiPending = false
     private var sync: AVCaptureDataOutputSynchronizer?
     private var device: AVCaptureDevice?
     private var outputsAdded = false
@@ -76,9 +77,8 @@ final class CameraService: NSObject, ObservableObject, AVCaptureVideoDataOutputS
             out.append(Lens(id: "tele", label: label, type: .builtInTelephotoCamera, position: .back))
         }
         if has(.builtInWideAngleCamera, .front) { out.append(Lens(id: "front", label: "Selfie", type: .builtInWideAngleCamera, position: .front)) }
-        if MLDepth.isAvailable {   // no hardware depth on this lens: use the Core ML model
-            for i in out.indices where out[i].depth == .none { out[i].depth = .ai }
-        }
+        // no hardware depth on this lens: AI depth, which may still need its model downloaded
+        for i in out.indices where out[i].depth == .none { out[i].depth = .ai }
         return out
     }
 
@@ -122,6 +122,7 @@ final class CameraService: NSObject, ObservableObject, AVCaptureVideoDataOutputS
             sync = nil
             videoOut.setSampleBufferDelegate(self, queue: queue)
             let hasDepth = wantDepth && session.outputs.contains(depthOut)
+            if !MLDepth.isAvailable { ml = nil } else if ml == nil, l.depth == .ai { ml = MLDepth() }
             if hasDepth {
                 depth = DepthSelector.provider(for: l.depth)
             } else if l.depth == .ai, let model = ml {
@@ -146,7 +147,8 @@ final class CameraService: NSObject, ObservableObject, AVCaptureVideoDataOutputS
             }
             device = dev
             let kind = depth.kind
-            DispatchQueue.main.async { self.depthKind = kind }
+            let pending = l.depth == .ai && ml == nil
+            DispatchQueue.main.async { self.depthKind = kind; self.aiPending = pending }
             if !session.isRunning { session.startRunning() }
             DispatchQueue.main.async { self.focusLocked = false }
         }

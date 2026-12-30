@@ -82,3 +82,25 @@ final class AIDepthMathTests: XCTestCase {
         XCTAssertEqual(DepthMath.smoothRange(previous: nil, lo: 1, hi: 2).hi, 2)
     }
 }
+
+final class ModelStoreTests: XCTestCase {
+    func testDestinationPath() {
+        let base = URL(fileURLWithPath: "/tmp/AppSupport")
+        XCTAssertEqual(ModelStore.modelURL(appSupport: base).path, "/tmp/AppSupport/Models/DepthAnythingV2SmallF16.mlmodelc")
+        XCTAssertEqual(ModelStore.modelsDirectory(appSupport: base).path, "/tmp/AppSupport/Models")
+    }
+
+    func testSHA256() throws {
+        let f = FileManager.default.temporaryDirectory.appendingPathComponent("sha-\(UUID().uuidString)")
+        try Data("abc".utf8).write(to: f)
+        defer { try? FileManager.default.removeItem(at: f) }
+        let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        XCTAssertEqual(try ModelStore.sha256Hex(of: f), abc)
+        XCTAssertTrue(ModelStore.matches(f, expected: abc.uppercased()))
+        XCTAssertFalse(ModelStore.matches(f, expected: String(repeating: "0", count: 64)))
+    }
+
+    func testMissingFileDoesNotMatch() {
+        XCTAssertFalse(ModelStore.matches(URL(fileURLWithPath: "/nonexistent/file"), expected: "00"))
+    }
+}
