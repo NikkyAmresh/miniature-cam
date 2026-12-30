@@ -17,6 +17,7 @@ jobs:
       - name: Tools
         run: |
           xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain || true
           brew install xcodegen
       - name: Fetch model
         run: scripts/fetch-model.sh
