@@ -13,13 +13,16 @@ final class CaptureController: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var message: String?
 
+    @Published private(set) var frameAspect: CGFloat = 9.0 / 16.0
+    private var frameAspectCache: CGFloat = 0
+    private var autoFocusDepth = true
     private let lock = NSLock()
     private var recorder: Recorder?
     private var photoRequested = false
     private var pendingStart: (speed: Int, audio: Bool)?
 
     init() {
-        camera.onFrame = { [weak self] pb, t in self?.handle(pb, t) }
+        camera.onFrame = { [weak self] pb, t, map in self?.handle(pb, t, map) }
         camera.onAudio = { [weak self] sb in
             guard let self else { return }
             self.lock.lock(); let r = self.recorder; self.lock.unlock()
@@ -27,9 +30,21 @@ final class CaptureController: ObservableObject {
         }
     }
 
-    private func handle(_ pb: CVPixelBuffer, _ time: CMTime) {
-        renderer.show(pb)
+    private func handle(_ pb: CVPixelBuffer, _ time: CMTime, _ map: CVPixelBuffer?) {
+        let provider = camera.depth
+        (provider as? SyncedDepth)?.ingest(map)
+        let depthTex = provider.depth(for: pb, time: time)
+        renderer.show(pb, depth: depthTex)
         let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
+        let aspect = CGFloat(w) / CGFloat(h)
+        if abs(aspect - frameAspectCache) > 0.001 {
+            frameAspectCache = aspect
+            DispatchQueue.main.async { self.frameAspect = aspect }
+        }
+        if autoFocusDepth, let d = provider.value(atNormalized: CGPoint(x: 0.5, y: 0.5)) {
+            autoFocusDepth = false
+            DispatchQueue.main.async { self.params.focusDepth = d }
+        }
         lock.lock()
         let wantPhoto = photoRequested
         photoRequested = false
@@ -42,7 +57,7 @@ final class CaptureController: ObservableObject {
         lock.unlock()
 
         if wantPhoto, let out = Renderer.makeBuffer(width: w, height: h) {
-            renderer.render(pb, into: out)
+            renderer.render(pb, depth: depthTex, into: out)
             Task {
                 do { try await save { try await PhotoLibrary.savePhoto(out) }; flash("Photo saved") }
                 catch { flash("Save failed") }
@@ -52,12 +67,17 @@ final class CaptureController: ObservableObject {
             var out: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out)
             if let out {
-                renderer.render(pb, into: out)
+                renderer.render(pb, depth: depthTex, into: out)
                 rec.append(out, cameraTime: time)
                 let secs = Double(rec.written) / Double(SpeedMath.outputFPS)
                 DispatchQueue.main.async { self.outputSeconds = secs }
             }
         }
+    }
+
+    /// Tap in normalised frame space: moves the depth focus to what is under the finger.
+    func focusDepth(at p: CGPoint) {
+        if let d = camera.depth.value(atNormalized: p) { params.focusDepth = d }
     }
 
     func takePhoto() {

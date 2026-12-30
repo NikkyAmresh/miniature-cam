@@ -11,7 +11,10 @@ struct Uniforms {
     float vignette;
     float angle;       // radians, tilt of the band
     float aspect;      // width / height
-    float pad;
+    float mode;        // 0 band, 1 depth, 2 hybrid
+    float focusDepth;  // metres
+    float depthRange;  // metres
+    float hybridMix;   // 0...1
     float2 texel;      // 1 / size
 };
 
@@ -27,21 +30,42 @@ vertex VOut tsVertex(uint vid [[vertex_id]]) {
 
 fragment float4 tsFragment(VOut in [[stage_in]],
                            texture2d<float> tex [[texture(0)]],
+                           texture2d<float> depthTex [[texture(1)]],
                            constant Uniforms &u [[buffer(0)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
+    constexpr sampler ds(filter::nearest, address::clamp_to_edge);   // 32-bit float is not filterable everywhere
     float2 uv = in.uv;
 
     float px = (uv.x - 0.5) * u.aspect;
     float d = abs(-px * sin(u.angle) + (uv.y - u.focusY) * cos(u.angle));
-    float r = smoothstep(u.band, u.band + u.feather, d) * u.maxBlur;
+    float rb = smoothstep(u.band, u.band + u.feather, d) * u.maxBlur;
+
+    float dc = 0.0;
+    bool valid = false;
+    if (u.mode > 0.5) {
+        dc = depthTex.sample(ds, uv).r;
+        valid = isfinite(dc) && dc > 0.05;
+    }
+    float r = rb;
+    if (valid) {
+        float rd = clamp(abs(dc - u.focusDepth) / max(u.depthRange, 0.01), 0.0, 1.0) * u.maxBlur;
+        r = u.mode > 1.5 ? max(rb, rd) * (0.5 + 0.5 * u.hybridMix) : rd;
+    }
+    // sharp pixel: don't let much nearer (foreground) taps bleed into it
+    bool guardFg = valid && r < 0.3 * u.maxBlur;
 
     const int N = 40;
-    float3 acc = float3(0.0);
-    float wsum = 0.0;
+    float3 centre = tex.sample(s, uv).rgb;
+    float3 acc = centre;
+    float wsum = 1.0;
     for (int i = 0; i < N; i++) {
         float rr = sqrt((float(i) + 0.5) / float(N)) * r;
         float a = float(i) * 2.39996323;
         float2 o = float2(cos(a), sin(a)) * rr * u.texel;
+        if (guardFg) {
+            float dt = depthTex.sample(ds, uv + o).r;
+            if (isfinite(dt) && dt > 0.05 && dt < dc - 0.5 * u.depthRange) { continue; }
+        }
         float3 c = tex.sample(s, uv + o).rgb;
         float k = 1.0 + dot(c, float3(0.3)) * 1.5;        // favour highlights, bokeh-ish
         acc += c * k;

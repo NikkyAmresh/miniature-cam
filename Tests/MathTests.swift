@@ -40,3 +40,25 @@ final class MathTests: XCTestCase {
         XCTAssertEqual(SpeedMath.outputSeconds(inputFrames: 1800, speed: 8), 7.5, accuracy: 1e-9)
     }
 }
+
+final class DepthMathTests: XCTestCase {
+    func testDepthRadiusZeroAtFocus() {
+        XCTAssertEqual(BlurMath.depthRadius(depth: 2, focusDepth: 2, range: 1, maxBlur: 30), 0)
+    }
+
+    func testDepthRadiusSaturates() {
+        XCTAssertEqual(BlurMath.depthRadius(depth: 9, focusDepth: 2, range: 1, maxBlur: 30), 30)
+        XCTAssertEqual(BlurMath.depthRadius(depth: 2.5, focusDepth: 2, range: 1, maxBlur: 30), 15, accuracy: 1e-4)
+    }
+
+    func testInvalidDepthGivesNoDepthBlur() {
+        XCTAssertEqual(BlurMath.depthRadius(depth: .nan, focusDepth: 2, range: 1, maxBlur: 30), 0)
+        XCTAssertEqual(BlurMath.depthRadius(depth: 0, focusDepth: 2, range: 1, maxBlur: 30), 0)
+    }
+
+    func testHybridTakesMaxAndScales() {
+        XCTAssertEqual(BlurMath.hybridRadius(band: 10, depth: 20, mix: 1), 20)
+        XCTAssertEqual(BlurMath.hybridRadius(band: 10, depth: 20, mix: 0), 10)
+        XCTAssertEqual(BlurMath.hybridRadius(band: 30, depth: 20, mix: 1), 30)
+    }
+}
