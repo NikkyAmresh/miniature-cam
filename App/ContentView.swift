@@ -151,6 +151,12 @@ struct ContentView: View {
                         .foregroundStyle(cap.camera.lens == l ? .black : .gray)
                 }
                 Spacer()
+                if cap.camera.hasHardwareDepth {
+                    Menu(cap.camera.preferAI ? "Depth: AI" : "Depth: Sensor") {
+                        Button("Sensor (LiDAR / dual)") { if !cap.recording { cap.camera.preferAI = false } }
+                        Button("AI (Core ML)") { if !cap.recording { cap.camera.preferAI = true } }
+                    }.font(.footnote)
+                }
                 Menu(cap.camera.mode.rawValue) {
                     ForEach(VideoMode.allCases) { m in Button(m.rawValue) { if !cap.recording { cap.camera.setMode(m) } } }
                 }.font(.footnote)
