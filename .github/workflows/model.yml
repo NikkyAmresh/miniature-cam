@@ -1,0 +1,41 @@
+name: Publish AI depth model
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag
+        default: model-v1
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select newest Xcode
+        run: |
+          latest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$latest/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Fetch model
+        run: scripts/fetch-model.sh
+      - name: Compile
+        run: |
+          mkdir out
+          xcrun coremlcompiler compile Models/DepthAnythingV2SmallF16.mlpackage out/
+          ls -R out | head -20
+      - name: Archive (Apple Archive)
+        run: |
+          aa archive -d out/DepthAnythingV2SmallF16.mlmodelc -o DepthAnythingV2SmallF16.mlmodelc.aar
+          shasum -a 256 DepthAnythingV2SmallF16.mlmodelc.aar | cut -d' ' -f1 > DepthAnythingV2SmallF16.mlmodelc.aar.sha256
+          cat DepthAnythingV2SmallF16.mlmodelc.aar.sha256
+          ls -l DepthAnythingV2SmallF16.mlmodelc.aar
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ inputs.tag }}" DepthAnythingV2SmallF16.mlmodelc.aar DepthAnythingV2SmallF16.mlmodelc.aar.sha256 \
+            --title "AI depth model (Depth Anything V2 Small, compiled)" \
+            --notes "Apple's Core ML Depth Anything V2 Small (Apache-2.0), compiled with coremlcompiler and archived with Apple Archive. Downloaded by the app on demand." \
+            --target "${{ github.sha }}"
