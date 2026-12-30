@@ -7,7 +7,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: Select newest Xcode
@@ -17,6 +17,7 @@ jobs:
       - name: Tools
         run: |
           xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain || true
           brew install xcodegen
       - name: Fetch model
         run: scripts/fetch-model.sh
