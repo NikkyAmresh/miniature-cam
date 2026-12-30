@@ -156,11 +156,12 @@ final class ModelStore: ObservableObject {
 
     private nonisolated static func extract(archive: URL, into dir: URL) throws {
         guard let src = ArchiveByteStream.fileStream(path: FilePath(archive.path), mode: .readOnly, options: [], permissions: FilePermissions(rawValue: 0o644)),
-              let decode = ArchiveStream.decodeStream(readingFrom: src),
+              let decomp = ArchiveByteStream.decompressionStream(readingFrom: src),   // `aa archive` output is LZFSE-compressed (magic pbze)
+              let decode = ArchiveStream.decodeStream(readingFrom: decomp),
               let out = ArchiveStream.extractStream(extractingTo: FilePath(dir.appendingPathComponent(modelName + ".mlmodelc").path),
                                                     flags: [.ignoreOperationNotPermitted])
         else { throw fail("Cannot open the model archive") }
-        defer { try? src.close(); try? decode.close(); try? out.close() }
+        defer { try? out.close(); try? decode.close(); try? decomp.close(); try? src.close() }
         try FileManager.default.createDirectory(at: dir.appendingPathComponent(modelName + ".mlmodelc"), withIntermediateDirectories: true)
         _ = try ArchiveStream.process(readingFrom: decode, writingTo: out)
     }
